@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0d1013"><title>Wake-ups · CYD Usage Monitor</title>
-  <link rel="icon" href="/static/favicon.svg"><link rel="stylesheet" href="/static/wakeups.css?v=20261104-defaults">
-  <script src="/static/wakeups.js?v=20261104-defaults" defer></script>
+  <link rel="icon" href="/static/favicon.svg"><link rel="stylesheet" href="/static/wakeups.css?v=20261109-schedule">
+  <script src="/static/wakeups.js?v=20261109-schedule" defer></script>
 </head>
 <body>
 <div class="app">
@@ -46,7 +46,7 @@
     </section>
 
     <section id="activityView" aria-labelledby="activityTitle" hidden><div class="list-heading"><div><h2 id="activityTitle">Recent activity</h2><p class="help">The outcome for each account, including anything that failed.</p></div><button id="refresh" type="button" class="button secondary">Refresh</button></div><div id="history" class="history"><p class="empty">No wake-ups yet.</p></div></section>
-    <details class="guard-note"><summary>How sending is protected</summary><p>One submitted prompt per selected account. No automatic prompt retries or model fallbacks. At least 5 hours and 2 minutes between attempts per account; maximum 5 attempts in 24 hours. Failed or uncertain attempts pause the account.</p><p>Stop cancels queued sends. A prompt already in progress may finish. Missed schedule times are skipped.</p></details>
+    <details class="guard-note"><summary>How sending is protected</summary><p>One submitted prompt per selected account. No automatic prompt retries or model fallbacks. Each account can attempt at most 5 times in 24 hours, with at least 5 hours and 2 minutes between attempts. Failed or uncertain attempts are recorded in Activity. Recurring schedules continue at their next planned time.</p><p>Stop cancels queued sends. A prompt already in progress may finish. Missed schedule times are skipped.</p></details>
   </main>
 </div>
 <dialog id="reviewDialog" aria-labelledby="reviewTitle"><form method="dialog"><button class="dialog-close" aria-label="Close review" value="cancel">×</button><p class="eyebrow">Confirm immediate send</p><h2 id="reviewTitle">Review your wake-up</h2><p id="reviewSummary" class="help"></p><div id="reviewAccounts" class="review-accounts"></div><div class="request-summary"><span>Message</span><code id="reviewPrompt"></code></div><p class="help">Send now submits one prompt even if the five-hour window is active or uncertain. Identity, model and duplicate-attempt checks still apply. A provider may reject the request if quota is exhausted.</p><div class="dialog-actions"><button class="button secondary" value="cancel">Go back</button><button id="confirmSend" class="button primary" value="send">Send one prompt each</button></div></form></dialog>

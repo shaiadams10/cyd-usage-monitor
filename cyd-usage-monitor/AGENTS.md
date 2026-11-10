@@ -13,11 +13,12 @@ wake-up feature may submit one operator-selected plain-text prompt (default
 `say OK`, at most 500 characters) once through an official CLI, using the
 operator-selected model and supported reasoning setting. Store the exact prompt
 with its job/schedule and include it in duplicate-request validation.
-Do not automatically resubmit, resume, change models, or retry a failed prompt.
+Do not automatically resubmit or retry a failed or uncertain prompt, or change its model.
 Bound CLI execution, disable native retries where supported and verified, and
 record any remaining native behavior accurately. Reserve each distinct account attempt
-durably before launch; uncertain outcomes must pause that account without retry.
-Schedules and immediate actions share the same account/window guard.
+durably before launch. Schedules and immediate actions share the five-hour-plus-two-minute
+account interval and daily attempt limit, including after failure or uncertainty.
+Recurring schedules stay enabled after failed, uncertain, or interrupted runs.
 Send one durable provider/model-grouped visual receipt per run through configured
 WhatsApp or email fallback; never one alert per account. Render locally and never
 include custom prompts or raw CLI transcripts. Confirm resets using read-only
@@ -28,7 +29,7 @@ requiring fresh healthy same-account panels and positive weekly quota. Do not
 infer idle state or a new reset from rounded 100% plus a clock label.
 Operator-requested Send now attempts one prompt regardless of active/unknown
 window or reported quota, while identity freshness, model, durable duplicate,
-uncertain-attempt, interval and daily guards remain enforced. Provider rejection
+interval and daily guards remain enforced. Provider rejection
 is reported without resending. Per-provider model/reasoning defaults are persisted
 on the server and prefill new actions; they never retarget saved schedules/jobs.
 Immediate Codex/Claude preflights may use documented official local identity
@@ -38,7 +39,7 @@ send outcomes before read-only reset checks finish; at most three reset reads
 overlap across accounts. A fresh same-account clock with uncertain rounded quota
 is labelled CLI reported, without inferring an active or newly started window.
 Guarded confirmed failures must retain their cause and failed classification;
-never call them uncertain or imply a new submission. Keep guards until review.
+never call them uncertain or imply a new submission.
 Attribute usage-limit windows only from fresh same-account CLI quota facts and
 include each exhausted window/reset in receipts. When unavailable, state that
 weekly vs five-hour attribution is unconfirmed; never guess from reset duration.
@@ -103,6 +104,10 @@ and confirmation; approve only the verified empty collector workspace.
 Never copy a workstation session or
 parse credentials. Reject last-known `/usage` panels as fresh readings. Missing
 reset times remain unavailable; missing model-specific windows are not invented.
+Scheduled Claude collections have a five-minute minimum interval even when its
+account is selected; respect longer configured intervals. Preserve independent
+panel confirmation. Explicit account checks and wake-up verification remain
+separate from periodic collection.
 
 ## Shared UI motion
 

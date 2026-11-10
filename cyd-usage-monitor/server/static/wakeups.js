@@ -183,7 +183,7 @@
     for (const schedule of schedules) {
       const row = node('article', 'schedule-item'); row.setAttribute('aria-label', schedule.label);
       const heading = node('header', 'schedule-card-heading'), title = node('div'); title.append(node('h3', '', schedule.label));
-      const failed = Boolean(schedule.last_error || schedule.settings_error);
+      const failed = Boolean(schedule.settings_error || (!schedule.enabled && schedule.last_error));
       const badge = node('span', 'status-badge ' + (failed ? 'failed' : !schedule.enabled ? '' : state.enabled ? 'enabled' : 'waiting'), failed ? 'Needs review' : !schedule.enabled ? schedule.kind === 'once' && !schedule.next_due ? 'Completed' : 'Paused' : state.enabled ? 'Active' : 'Ready');
       const date = schedule.kind === 'once' ? new Date(schedule.run_at) : new Date(`2000-01-01T${schedule.time}:00Z`);
       const time = new Intl.DateTimeFormat(undefined, {hour: 'numeric', minute: '2-digit', timeZone: schedule.kind === 'once' ? schedule.timezone : 'UTC'}).format(date);
@@ -257,10 +257,9 @@
     }
     // A process crash may leave a reservation without a completed job result.
     for (const attempt of state.attempts) {
-      if (attempt.paused && !attempt.in_progress && !events.some(event => event.attempt_id === attempt.id)) events.unshift({profile_id: attempt.profile_id, state: attempt.state === 'failed' ? 'failed' : 'unknown', reason: attempt.reason || 'A previous attempt was interrupted. It will not be retried automatically.', attempt_id: attempt.id, created_at: attempt.created_at, source: 'manual'});
+      if (['failed', 'unknown', 'reserved'].includes(attempt.state) && !attempt.in_progress && !events.some(event => event.attempt_id === attempt.id)) events.unshift({profile_id: attempt.profile_id, state: attempt.state === 'failed' ? 'failed' : 'unknown', reason: attempt.reason || 'A previous attempt was interrupted. It will not be retried automatically.', attempt_id: attempt.id, created_at: attempt.created_at, source: 'manual'});
     }
     if (!events.length) { host.append(node('p', 'empty', 'No wake-ups sent yet. Scheduled and manual results will appear here.')); return; }
-    const renderedPauses = new Set();
     for (const event of events.slice(0, 30)) {
       const row = node('article', 'history-item'); row.append(node('span', 'history-dot ' + event.state));
       const copy = node('div'); const title = event.profile_id ? label(event.profile_id) : event.source === 'manual' ? 'Manual send' : 'Scheduled send';
@@ -283,12 +282,8 @@
       const notification = state.notifications?.find(item => item.job_id === event.job_id && (item.kind === 'run_summary' || item.profile_id === event.profile_id));
       if (notification && ['delivery_failed', 'claimed'].includes(notification.delivery_state)) copy.append(node('p', 'notification-problem', notification.delivery_state === 'delivery_failed' ? 'Alert delivery failed. This result remains saved here.' : 'Alert delivery was attempted; automatic replay is disabled.'));
       const attempt = state.attempts.find(a => a.id === (event.attempt_id || event.blocked_by_attempt_id));
-      if (attempt?.paused && !renderedPauses.has(attempt.account_ref)) {
-        renderedPauses.add(attempt.account_ref);
-        const resolve = node('button', 'resolve-button', new Date(attempt.next_eligible_at) > new Date() ? `Review available ${localTime(attempt.next_eligible_at)}` : attempt.state === 'failed' ? 'Acknowledge failure & resume' : 'Acknowledge uncertainty & resume');
-        resolve.type = 'button'; resolve.disabled = new Date(attempt.next_eligible_at) > new Date();
-        resolve.addEventListener('click', () => mutate({action: 'resume_account', account_ref: attempt.account_ref}, 'Account resumed. Its safety history is preserved.'));
-        copy.append(resolve);
+      if (attempt && ['failed', 'unknown'].includes(event.state) && new Date(attempt.next_eligible_at) > new Date(state.server_time)) {
+        copy.append(node('p', '', `Account safety interval ends ${localTime(attempt.next_eligible_at)}.`));
       }
       if (event.profile_id) { const icon = providerIcon(state.accounts.find(a => a.id === event.profile_id)?.provider); icon.classList.add('activity-provider'); row.prepend(icon); }
       row.append(copy); host.append(row);

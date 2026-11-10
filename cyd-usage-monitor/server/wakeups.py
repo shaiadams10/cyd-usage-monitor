@@ -1,7 +1,7 @@
 """Durable wake-up scheduling and one-attempt guards; only the collector sends.
 
-The ledger deliberately prefers a missed wake-up to a duplicate. A reserved
-attempt whose outcome cannot be proved stays paused, including after a crash.
+The ledger never replays a reserved attempt, including after a crash.
+Later runs share the account's minimum interval and daily attempt limit.
 """
 from __future__ import annotations
 
@@ -161,7 +161,6 @@ class WakeupStore:
             db.execute("CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, request_key TEXT UNIQUE NOT NULL, profile_ids TEXT NOT NULL, source TEXT NOT NULL, created REAL NOT NULL, expires REAL NOT NULL, state TEXT NOT NULL, results TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS attempts (id TEXT PRIMARY KEY, account_ref TEXT NOT NULL, profile_id TEXT NOT NULL, job_id TEXT NOT NULL, created REAL NOT NULL, state TEXT NOT NULL, model TEXT NOT NULL, reason TEXT NOT NULL)")
             db.execute("CREATE INDEX IF NOT EXISTS attempts_account_time ON attempts(account_ref,created)")
-            db.execute("CREATE TABLE IF NOT EXISTS pauses (account_ref TEXT PRIMARY KEY, reason TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS failure_notifications (id TEXT PRIMARY KEY, payload TEXT NOT NULL, state TEXT NOT NULL, created REAL NOT NULL)")
             columns = {row[1] for row in db.execute("PRAGMA table_info(jobs)")}
             if "provider_settings" not in columns:
@@ -345,12 +344,15 @@ class WakeupStore:
             row = db.execute("SELECT payload FROM schedules WHERE id=?", (identifier,)).fetchone()
             if not row:
                 raise WakeupError("This schedule no longer exists.")
-            if enabled and not json.loads(row[0]).get("provider_settings"):
+            schedule = json.loads(row[0])
+            if enabled and not schedule.get("provider_settings"):
                 raise WakeupError("Edit this schedule and choose models and reasoning before resuming.")
-            next_due = next_occurrence(json.loads(row[0]), self.clock())
+            next_due = next_occurrence(schedule, self.clock())
             if enabled and next_due is None:
                 raise WakeupError("This one-time schedule has already passed. Create a new schedule.")
-            db.execute("UPDATE schedules SET enabled=?,next_due=? WHERE id=?", (int(enabled), next_due, identifier))
+            if enabled:
+                schedule.pop("last_error", None)  # Clear a legacy automatic pause message.
+            db.execute("UPDATE schedules SET enabled=?,next_due=?,payload=? WHERE id=?", (int(enabled), next_due, json.dumps(schedule), identifier))
             if not enabled:
                 db.execute("UPDATE jobs SET state='cancelled' WHERE source=? AND state IN ('queued','processing')", ("schedule:" + identifier,))
         return {"enabled": enabled}
@@ -382,17 +384,6 @@ class WakeupStore:
             db.execute("INSERT INTO jobs (id,request_key,profile_ids,source,created,expires,state,results,provider_settings,prompt) VALUES (?,?,?,?,?,?,?,?,?,?)", (identifier, "manual:" + idempotency_key, json.dumps(ids), "manual", now, now + SCHEDULE_GRACE, "queued", "[]", json.dumps(settings), prompt))
         return {"job_id": identifier, "state": "queued", "duplicate": False}
 
-    def resume_account(self, account_ref: str) -> dict:
-        """Acknowledge uncertainty only after the minimum interval has passed."""
-        now = self.clock()
-        with self._db() as db:
-            latest = db.execute("SELECT MAX(created) FROM attempts WHERE account_ref=?", (account_ref,)).fetchone()[0]
-            if latest is None or now < latest + MIN_INTERVAL:
-                raise WakeupError("Wait until the account's safety interval ends before resolving an uncertain attempt.")
-            db.execute("DELETE FROM pauses WHERE account_ref=?", (account_ref,))
-            db.execute("UPDATE attempts SET state='acknowledged' WHERE account_ref=? AND state IN ('reserved','unknown','failed')", (account_ref,))
-        return {"resumed": True}
-
     def apply_action(self, payload: dict, profiles: list[dict]) -> dict:
         action = payload.get("action")
         if action in {"now", "save_schedule"}:
@@ -414,8 +405,6 @@ class WakeupStore:
             return self.delete_schedule(payload.get("id"))
         if action == "toggle_schedule":
             return self.toggle_schedule(payload.get("id"), payload.get("enabled"))
-        if action == "resume_account":
-            return self.resume_account(payload.get("account_ref"))
         raise WakeupError("Unknown wake-up action.")
 
     @staticmethod
@@ -458,17 +447,14 @@ class WakeupStore:
                     raise WakeupError("This schedule was deleted.")
                 if not schedule["enabled"]:
                     raise WakeupError("This schedule was paused.")
-            if db.execute("SELECT 1 FROM pauses WHERE account_ref=?", (reference,)).fetchone():
-                previous = db.execute("SELECT id,state,reason FROM attempts WHERE account_ref=? AND state IN ('reserved','unknown','failed') ORDER BY CASE WHEN state IN ('reserved','unknown') THEN 0 ELSE 1 END,created DESC LIMIT 1", (reference,)).fetchone()
-                if previous and previous["state"] == "failed":
+            previous = db.execute("SELECT id,created,state,reason FROM attempts WHERE account_ref=? ORDER BY created DESC LIMIT 1", (reference,)).fetchone()
+            if previous and now < previous["created"] + MIN_INTERVAL:
+                if previous["state"] == "failed":
                     limited = usage_failure(previous["reason"])
-                    reason = "Not sent: a previous request was rejected for usage or rate limits. Account remains paused for review." if limited else "Not sent: account paused after a confirmed failure. Previous failure: " + previous["reason"][:300]
+                    reason = "Safety interval still in effect after a confirmed failure. No new prompt was sent. Previous failure: " + previous["reason"][:300]
                     raise WakeupHold(reason, "failed", "usage_limit" if limited else "previous_failure", previous["id"])
-                raise WakeupHold("Not sent: account paused after an unconfirmed attempt. Review history before resuming.", attempt_id=previous["id"] if previous else "")
-            if db.execute("SELECT 1 FROM attempts WHERE account_ref=? AND state IN ('reserved','unknown')", (reference,)).fetchone():
-                raise WakeupError("An earlier attempt has an uncertain outcome. Review history before resuming.")
-            latest = db.execute("SELECT MAX(created) FROM attempts WHERE account_ref=?", (reference,)).fetchone()[0]
-            if latest is not None and now < latest + MIN_INTERVAL:
+                if previous["state"] == "unknown":
+                    raise WakeupHold("Safety interval still in effect after an unconfirmed attempt. No new prompt was sent.", attempt_id=previous["id"])
                 raise WakeupError("Already attempted within the five-hour safety interval.")
             count = db.execute("SELECT COUNT(*) FROM attempts WHERE account_ref=? AND created>?", (reference, now - 86400)).fetchone()[0]
             if count >= DAILY_LIMIT:
@@ -478,10 +464,7 @@ class WakeupStore:
 
     def _finish(self, identifier: str, state: str, reason: str):
         with self._db() as db:
-            row = db.execute("SELECT account_ref FROM attempts WHERE id=?", (identifier,)).fetchone()
             db.execute("UPDATE attempts SET state=?,reason=? WHERE id=?", (state, reason, identifier))
-            if state in {"unknown", "failed"}:
-                db.execute("INSERT OR REPLACE INTO pauses VALUES (?,?)", (row[0], reason))
 
     def claim_notifications(self, limit: int = 20) -> list[dict]:
         """Durably claim before external delivery; uncertain notifications never resend."""
@@ -532,7 +515,6 @@ class WakeupStore:
                     reason = attempt["reason"] if state != "unknown" else "The collector stopped before confirming the outcome. No prompt will be retried."
                     if state == "unknown":
                         db.execute("UPDATE attempts SET state='unknown',reason=? WHERE id=?", (reason, attempt["id"]))
-                        db.execute("INSERT OR REPLACE INTO pauses VALUES (?,?)", (attempt["account_ref"], reason))
                     results[profile_id] = {"profile_id": profile_id, "state": state, "reason": reason,
                         "attempt_id": attempt["id"], "model": attempt["model"], "reasoning": attempt["reasoning"]}
                 else:
@@ -544,8 +526,8 @@ class WakeupStore:
                     if result.get(field) == "checking": result[field] = "unavailable"
             state = "expired" if job["state"] == "queued" else "interrupted"
             db.execute("UPDATE jobs SET state=?,results=? WHERE id=?", (state, json.dumps(result_list), job["id"]))
-            if job["source"].startswith("schedule:") and any(result["state"] in {"failed", "unknown"} for result in result_list):
-                db.execute("UPDATE schedules SET enabled=0 WHERE id=?", (job["source"].removeprefix("schedule:"),))
+            if job["source"].startswith("schedule:"):
+                db.execute("UPDATE schedules SET enabled=0 WHERE id=? AND next_due IS NULL", (job["source"].removeprefix("schedule:"),))
             self._notify_summary(db, job["id"], result_list, profiles, now)
 
     def _reset_after_send(self, adapter, profile, reading, deadline):
@@ -761,13 +743,6 @@ class WakeupStore:
                 self._notify_summary(db, job["id"], results, profiles, self.clock())
                 if job["source"].startswith("schedule:"):
                     db.execute("UPDATE schedules SET enabled=0 WHERE id=? AND next_due IS NULL", (job["source"].removeprefix("schedule:"),))
-                    if any(result["state"] in {"failed", "unknown"} for result in results):
-                        identifier = job["source"].removeprefix("schedule:")
-                        row = db.execute("SELECT payload FROM schedules WHERE id=?", (identifier,)).fetchone()
-                        if row:
-                            payload = json.loads(row[0])
-                            payload["last_error"] = "Paused after a failed or uncertain account result. Review activity before resuming."
-                            db.execute("UPDATE schedules SET enabled=0,payload=? WHERE id=?", (json.dumps(payload), identifier))
             completed.append({"job_id": job["id"], "results": results})
         return completed
 
@@ -779,13 +754,11 @@ class WakeupStore:
                 capabilities = {key: dict(value, available=False, reason="Collector capabilities are stale. Wait for the collector.") for key, value in capabilities.items()}
             schedules = [dict(json.loads(row["payload"]), id=row["id"], enabled=bool(row["enabled"]), next_due=_iso(row["next_due"])) for row in db.execute("SELECT * FROM schedules ORDER BY next_due IS NULL,next_due")]
             attempts = [dict(row) for row in db.execute("SELECT * FROM attempts ORDER BY created DESC LIMIT 100")]
-            pauses = {row["account_ref"]: row["reason"] for row in db.execute("SELECT * FROM pauses")}
             processing = {row["id"] for row in db.execute("SELECT id FROM jobs WHERE state IN ('processing','cancelled') AND expires>=?", (now,))}
             for attempt in attempts:
                 attempt["created_at"] = _iso(attempt.pop("created"))
                 attempt["next_eligible_at"] = _iso(_stamp(attempt["created_at"]) + MIN_INTERVAL)
                 attempt["in_progress"] = attempt["state"] == "reserved" and attempt["job_id"] in processing
-                attempt["paused"] = attempt["account_ref"] in pauses or attempt["state"] in {"unknown", "failed"} or (attempt["state"] == "reserved" and not attempt["in_progress"])
             jobs = [dict(row) for row in db.execute("SELECT id,source,created,state,results,provider_settings,prompt,profile_ids FROM jobs ORDER BY created DESC LIMIT 50")]
             notifications = [dict(json.loads(row["payload"]), notification_id=row["id"], delivery_state=row["state"]) for row in db.execute("SELECT * FROM failure_notifications ORDER BY created DESC LIMIT 50")]
             for job in jobs:

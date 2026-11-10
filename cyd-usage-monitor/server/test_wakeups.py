@@ -204,7 +204,7 @@ class WakeupTests(unittest.TestCase):
                 self.assertEqual(len(status["jobs"][0]["profile_ids"]), 2)
                 self.assertEqual([r["state"] for r in status["jobs"][0]["results"]], ["sent", "sent"])
                 self.assertTrue(all(r["reset_status"] == "checking" for r in status["jobs"][0]["results"]))
-                self.assertFalse(any(a["paused"] for a in status["attempts"]))
+                self.assertFalse(any(a["in_progress"] for a in status["attempts"]))
                 self.assertEqual(self.store.claim_notifications(), [])
             finally:
                 release.set()
@@ -212,11 +212,10 @@ class WakeupTests(unittest.TestCase):
         self.assertEqual(len(self.sent), 2)
         self.assertEqual(len(self.store.claim_notifications()), 1)
 
-    def test_live_reservation_is_sending_not_an_interrupted_pause(self):
+    def test_live_reservation_is_in_progress(self):
         def sending(profile, prompt, attempt_id):
             status = self.store.status(self.profiles)
             self.assertTrue(status["attempts"][0]["in_progress"])
-            self.assertFalse(status["attempts"][0]["paused"])
             return self.send(profile, prompt, attempt_id)
         self.adapters["codex"] = WakeupAdapter("luna", "low", sending, self.preflight, True, catalogue=self.adapter.catalogue)
         self.queue(); self.run_job()
@@ -323,33 +322,52 @@ class WakeupTests(unittest.TestCase):
             list(pool.map(lambda _: self.run_job(), range(3)))
         self.assertEqual(len(self.sent), 1)
 
-    def test_unknown_and_restart_never_retry(self):
+    def test_unknown_and_restart_keep_cooldown_without_legacy_account_pause(self):
         def unknown(*args):
             self.sent.append(args)
             raise TimeoutError("private details must not escape")
         self.adapters["codex"] = WakeupAdapter("luna", "low", unknown, self.preflight, True, catalogue=self.adapter.catalogue)
-        self.queue(); self.run_job()
-        self.now += MIN_INTERVAL + 1
+        original = self.queue()
+        self.run_job()
+        with self.store._db() as db:
+            reference = db.execute("SELECT account_ref FROM attempts").fetchone()[0]
+            db.execute("CREATE TABLE pauses (account_ref TEXT PRIMARY KEY, reason TEXT NOT NULL)")
+            db.execute("INSERT INTO pauses VALUES (?,?)", (reference, "Legacy account pause"))
+        self.now += MIN_INTERVAL - 1
         self.store = WakeupStore(self.temp.name, lambda: self.now, lambda: self.now)
         self.queue("b" * 32); self.run_job()
         self.assertEqual(len(self.sent), 1)
         status = self.store.status(self.profiles)
-        self.assertTrue(status["attempts"][0]["paused"])
+        self.assertEqual(status["attempts"][0]["state"], "unknown")
+        self.assertIn("Safety interval", status["jobs"][0]["results"][0]["reason"])
         self.assertNotIn("private details", json.dumps(status))
-        self.store.resume_account(status["attempts"][0]["account_ref"])
+        self.now += 1
         self.adapters["codex"] = self.adapter
+        self.assertEqual(self.queue()["job_id"], original["job_id"])
+        self.assertEqual(self.run_job(), [])
         self.queue("c" * 32); self.run_job()
         self.assertEqual(len(self.sent), 2)
 
-    def test_crashed_reservation_survives_without_job_result(self):
-        queued = self.queue()
-        with self.store._db() as db:
-            db.execute("UPDATE jobs SET state='processing' WHERE id=?", (queued["job_id"],))
-        self.store._reserve(self.profiles[0], self.adapter, self.preflight(self.profiles[0]), queued["job_id"])
-        self.now += MIN_INTERVAL + 1
+    def test_crashed_scheduled_reservation_keeps_cooldown_and_next_occurrence(self):
+        self.save_schedule({"kind":"weekly", "time":"12:01", "timezone":"UTC",
+                            "weekdays":list(range(7)), "profile_ids":[self.profiles[0]["id"]]})
+        def crash(*args):
+            raise SystemExit()
+        self.adapters["codex"] = WakeupAdapter("luna", "low", crash, self.preflight, True, catalogue=self.adapter.catalogue)
+        self.now += 60
+        due = self.now
+        with self.assertRaises(SystemExit):
+            self.run_job()
+        self.now += 300
+        self.adapters["codex"] = self.adapter
         self.queue("b" * 32); self.run_job()
         self.assertEqual(self.sent, [])
-        self.assertEqual(self.store.status(self.profiles)["attempts"][0]["state"], "unknown")
+        status = self.store.status(self.profiles)
+        self.assertEqual(status["attempts"][0]["state"], "unknown")
+        self.assertTrue(status["schedules"][0]["enabled"])
+        self.now = due + 86400
+        self.run_job()
+        self.assertEqual(len(self.sent), 1)
 
     def test_schedule_eligibility_and_manual_identity_freshness_checks(self):
         cases = [{"weekly_remaining_pct": 0}, {"weekly_remaining_pct": None}, {"weekly_remaining_pct": float("nan")},
@@ -562,7 +580,7 @@ class WakeupTests(unittest.TestCase):
         self.queue()
         with self.assertRaises(WakeupError): self.store.enqueue_now([self.profiles[0]["id"]], "a" * 32, {"codex": {"model": "luna", "reasoning": "medium"}})
 
-    def test_failed_attempt_pauses_and_notifies_once_without_retry(self):
+    def test_failed_attempt_respects_interval_and_notifies_once_without_retry(self):
         def failed(*args):
             self.sent.append(args)
             return {"state": "failed", "reason": "Requested model is unavailable for this account."}
@@ -570,7 +588,6 @@ class WakeupTests(unittest.TestCase):
         self.queue(); self.run_job()
         status = self.store.status(self.profiles)
         self.assertEqual(status["attempts"][0]["state"], "failed")
-        self.assertTrue(status["attempts"][0]["paused"])
         self.assertEqual(len(self.sent), 1)
         notifications = self.store.claim_notifications()
         self.assertEqual(len(notifications), 1)
@@ -580,12 +597,15 @@ class WakeupTests(unittest.TestCase):
         self.assertEqual(self.store.claim_notifications(), [])
         self.store.finish_notification(notifications[0]["notification_id"], False)
         self.assertEqual(self.store.status(self.profiles)["notifications"][0]["delivery_state"], "delivery_failed")
-        self.now += MIN_INTERVAL + 1
         self.queue("b" * 32); self.run_job()
         self.assertEqual(len(self.sent), 1)
         held = self.store.claim_notifications()[0]["results"][0]
         self.assertEqual(held["state"], "failed")
         self.assertIn("confirmed failure", held["reason"])
+        self.now += MIN_INTERVAL
+        self.adapters["codex"] = self.adapter
+        self.queue("c" * 32); self.run_job()
+        self.assertEqual(len(self.sent), 2)
 
     def test_usage_rejection_and_later_guard_report_weekly_quota_without_resending(self):
         self.reading.update(quota_valid=True, quota_windows=[{"window":"weekly", "remaining_pct":0, "reset_text":"Nov 7, 11pm"}], window_reset_timezone="America/New_York", window_reset_text="9pm")
@@ -634,7 +654,6 @@ class WakeupTests(unittest.TestCase):
             self.adapters["codex"] = WakeupAdapter("luna","low",failed,self.preflight,True,catalogue=self.adapter.catalogue,postflight=after)
             if index:
                 self.now += MIN_INTERVAL
-                self.store.resume_account(self.store.status(self.profiles)["attempts"][0]["account_ref"])
             self.queue(str(index)*32); self.run_job()
             result = self.store.claim_notifications()[0]["results"][0]
             self.assertEqual(result["state"], "failed")
@@ -689,9 +708,9 @@ class WakeupTests(unittest.TestCase):
         self.assertEqual(len(notifications), 1)
         self.assertIn("unavailable for this account", notifications[0]["results"][0]["reason"])
 
-    def test_preflight_failure_pauses_recurring_source_after_full_batch(self):
-        schedule = self.save_schedule({"kind":"weekly", "time":"12:01", "timezone":"UTC",
-                                       "weekdays":list(range(7)), "profile_ids":[self.profiles[0]["id"]]})
+    def test_preflight_failure_leaves_recurring_schedule_active(self):
+        self.save_schedule({"kind":"weekly", "time":"12:01", "timezone":"UTC",
+                            "weekdays":list(range(7)), "profile_ids":[self.profiles[0]["id"]]})
         def check(profile):
             raise WakeupError("The chosen model is no longer available.")
         self.adapters["codex"] = WakeupAdapter("luna", "low", self.send, check, True,
@@ -699,10 +718,37 @@ class WakeupTests(unittest.TestCase):
         self.now += 60
         self.run_job()
         status = self.store.status(self.profiles)
-        self.assertFalse(status["schedules"][0]["enabled"])
-        self.assertIn("Review activity", status["schedules"][0]["last_error"])
+        self.assertTrue(status["schedules"][0]["enabled"])
+        self.assertNotIn("last_error", status["schedules"][0])
         self.assertEqual(status["jobs"][0]["results"][0]["state"], "failed")
         self.assertEqual(self.sent, [])
+        self.adapters["codex"] = self.adapter
+        self.now += 86400
+        self.run_job()
+        self.assertEqual(len(self.sent), 1)
+
+    def test_recurring_schedule_continues_after_failed_or_unknown_submission(self):
+        for state in ("failed", "unknown"):
+            with self.subTest(state=state):
+                schedule = self.save_schedule({"kind":"weekly", "time":"12:01", "timezone":"UTC",
+                                               "weekdays":list(range(7)), "profile_ids":[self.profiles[0]["id"]]})
+                def fail(*args):
+                    self.sent.append(args)
+                    return {"state": state}
+                self.adapters["codex"] = WakeupAdapter("luna", "low", fail, self.preflight, True, catalogue=self.adapter.catalogue)
+                self.sent.clear()
+                self.now = dt.datetime.fromisoformat(schedule["next_due"]).timestamp()
+                self.run_job()
+                self.assertEqual(self.run_job(), [])
+                status = self.store.status(self.profiles)
+                self.assertEqual(status["jobs"][0]["results"][0]["state"], state)
+                self.assertTrue(status["schedules"][0]["enabled"])
+                self.assertEqual(len(self.sent), 1)
+                self.adapters["codex"] = self.adapter
+                self.now += 86400
+                self.run_job()
+                self.assertEqual(len(self.sent), 2)
+                self.store.delete_schedule(schedule["id"])
 
     def test_three_account_slow_batch_keeps_each_account_eligible_for_processing(self):
         self.profiles.extend([dict(self.profiles[0], id="codex-abcdef0123"),

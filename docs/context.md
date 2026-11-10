@@ -11,6 +11,20 @@ read-only documented management-API integration.
 
 ## Recent Changes
 
+### 2026-11-09 — Keep recurring wake-ups active after errors
+- Preserve recurring schedules after failed, uncertain, and interrupted runs.
+  Attempts still count toward the account interval and daily limit. A later
+  eligible occurrence can run once without replaying the earlier request.
+- Show active safety intervals in Activity and preserve stored outcomes. Legacy
+  account pauses no longer gate sending. Disabled schedules need manual resume.
+- Retain the five-minute minimum for scheduled Claude quota collection deployed
+  on 2026-11-08, with explicit checks and wake-up verification separate.
+- Passed 234 server tests on Windows and Linux with platform-specific skips.
+  The authenticated dashboard and wake-up API smoke checks passed after rollout.
+- Files: cyd-usage-monitor/{server/{wakeups.py,wakeup_cli.py,test_wakeups.py,
+  collector.py,test_collector.py,static/wakeups.{html,js,css}},AGENTS.md,
+  README.md,CHANGELOG.md,instructions/CODEX_WAKEUP_PLAN.md},docs/{context.md,map.md}.
+
 ### 2026-11-05 — Claude Code, guarded wake-ups and schedule eligibility
 - Publish pending CYD changes since the October diagnostics release, including
   Claude subscription collection, dashboard/device/shared LVGL support, larger

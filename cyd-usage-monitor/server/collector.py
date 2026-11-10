@@ -92,6 +92,9 @@ POLL_SECONDS = bounded_int_env("CYD_MONITOR_POLL_SECONDS", 90, 30, 86400)
 # The account currently selected for the CYD is refreshed on a faster cadence;
 # every other profile keeps the background interval above.
 ACTIVE_POLL_SECONDS = bounded_int_env("CYD_MONITOR_ACTIVE_POLL_SECONDS", 30, 10, 86400)
+# Claude's usage screen can throttle frequent refreshes independently of model
+# quota. Selecting its account must not shorten this five-minute minimum.
+CLAUDE_POLL_SECONDS = 300
 MAX_PARALLEL_COLLECTIONS = bounded_int_env("CYD_MONITOR_MAX_PARALLEL_COLLECTIONS", 3, 1, 16)
 ALERT_FAILURE_THRESHOLD = bounded_int_env("CYD_MONITOR_ALERT_FAILURE_THRESHOLD", 3, 1, 10)
 # Longest single CLI capture (the Codex timeout below). A snapshot is stale once
@@ -1566,7 +1569,8 @@ def maintain_cli_logs(profiles: list[dict]) -> None:
 
 
 def profile_interval(profile: dict, active_profile_id: str | None) -> int:
-    return ACTIVE_POLL_SECONDS if profile.get("id") == active_profile_id else POLL_SECONDS
+    interval = ACTIVE_POLL_SECONDS if profile.get("id") == active_profile_id else POLL_SECONDS
+    return max(CLAUDE_POLL_SECONDS, interval) if profile.get("provider") == "claude" else interval
 
 
 def collect_all(force_ids: set[str] | None = None) -> None:
@@ -1596,9 +1600,9 @@ def collect_all(force_ids: set[str] | None = None) -> None:
 class CollectionScheduler:
     """Refresh each profile on its own cadence with bounded parallelism.
 
-    The profile selected for the CYD is refreshed every ACTIVE_POLL_SECONDS;
-    the rest wait POLL_SECONDS. A newly selected profile therefore becomes due
-    immediately, and one slow or hung CLI never delays the other accounts.
+    The selected profile uses ACTIVE_POLL_SECONDS and the rest use POLL_SECONDS,
+    with a five-minute minimum for Claude even when selected. Other newly
+    selected profiles become due immediately; one slow CLI never delays others.
     """
 
     def __init__(self, clock: Callable[[], float] = time.monotonic,

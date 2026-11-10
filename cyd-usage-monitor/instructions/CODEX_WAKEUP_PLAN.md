@@ -49,7 +49,7 @@ Any reported reset means the window is active, even at displayed zero usage.
 
 ## Durable duplicate protection
 
-`server/wakeups.py` stores schedules, jobs, attempts and pauses in the private
+`server/wakeups.py` stores schedules, jobs and attempts in the private
 `wakeups.sqlite3` ledger with SQLite FULL synchronization and process-safe
 transactions. The file is created with private permissions. A missing or corrupt
 ledger after initialization stops sending instead of silently clearing history.
@@ -61,8 +61,8 @@ ledger after initialization stops sending instead of silently clearing history.
   all use the same guard. Repeated browser submissions retain a request ID.
 - A timeout, crash, lost response or unexpected CLI output stays uncertain.
   There is no automatic retry or automatic reclamation of reservations.
-- Uncertain accounts remain paused until the operator acknowledges the result
-  after the minimum interval. Acknowledgement preserves safety history.
+- Failed, uncertain and interrupted attempts count toward both account limits.
+  Later eligible occurrences need no account acknowledgement.
 - Pause/delete/edit and the master switch are checked again after a slow
   preflight, before reserving. Clock jumps stop sending.
 
@@ -85,7 +85,7 @@ The operator's single-message requirement means one submitted operator-selected 
 without an automatic application resend, model fallback or resume loop. Native
 transport retry controls are disabled where supported and verified. Every CLI
 process has a deadline and its process group is killed on timeout. A timeout or
-unreadable result is uncertain, pauses the account and is never replayed.
+unreadable result is uncertain and is never replayed.
 The selected model's availability and actual response are not guaranteed by a
 successful catalogue lookup; a rejected model is reported for that account.
 
@@ -101,8 +101,9 @@ transport retry cannot be ruled out. Do not describe that as native retry-zero.
 
 Failures and uncertain outcomes are retained with account, selected model,
 reasoning and a safe explanation. The current batch continues for other accounts.
-A failed scheduled batch pauses its source schedule, and actual failed/uncertain
-attempts pause that account. Ordinary active-window or exhausted-quota skips appear in the same run summary,
+Recurring schedules remain active after failed, uncertain or interrupted batches.
+An account still within its safety interval waits for a later eligible occurrence.
+Quota skips appear in the same run summary,
 without individual failure alerts. Notification events are durably claimed before one
 attempt through configured WhatsApp/email alerts; delivery failure remains
 visible in the page, without automatic notification replay after uncertainty.
@@ -162,8 +163,9 @@ Each summary is committed with job outcomes and claimed before external delivery
 uncertain delivery is not replayed. Expired interrupted work retains completed
 results and reports unknown reservations without submitting prompts again. The
 master preference survives restarts; clock-safety holds are separate and require
-operator acknowledgement. Individual uncertain accounts/failed schedules remain
-paused independently of the master preference.
+operator acknowledgement. Previously disabled schedules require a manual resume
+because the legacy ledger cannot reliably distinguish an automatic pause from
+an operator pause. Legacy account pause records no longer gate sending.
 
 
 Provider Defaults now persist operator model/effort choices per provider on the
@@ -200,10 +202,10 @@ interruption. Fresh same-account clock labels remain visible as CLI reported
 when rounded-full quota cannot prove activity. Reset-read failure cannot turn a
 confirmed send into a failure or cause another prompt. Keep one final receipt.
 
-Account holds retain the distinction between a confirmed failure and an unknown
+Account safety intervals retain the distinction between a confirmed failure and an unknown
 outcome. Later blocked requests show the original confirmed cause as failed,
 without suggesting a new provider submission; uncertain attempts stay unknown.
-No guards are removed and there is no automatic retry/resume. For usage/rate
+Each occurrence has a single attempt. For usage/rate
 limits, annotate receipts with fresh same-account weekly/five-hour exhaustion
 and each reported reset, reusing fresh cached quota or one read-only panel check.
 Do not infer the affected window from the timer or a disabled dependent pool.

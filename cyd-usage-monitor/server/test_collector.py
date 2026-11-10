@@ -919,6 +919,33 @@ class CollectionSchedulingTests(unittest.TestCase):
             release.set()
             join_all(scheduler)
 
+    def test_claude_scheduler_keeps_five_minute_minimum_when_selection_changes(self):
+        clock = {"now": 1000.0}
+        claude = {"id": "claude-example", "provider": "claude"}
+        codex = {"id": "codex-example", "provider": "codex"}
+        agy = {"id": "agy-example", "provider": "antigravity"}
+        config = {"active_profile_id": codex["id"], "profiles": [claude, codex, agy]}
+        with patch.object(collector, "ACTIVE_POLL_SECONDS", 30), patch.object(collector, "POLL_SECONDS", 90):
+            scheduler = collector.CollectionScheduler(clock=lambda: clock["now"])
+            self.assertEqual(dict((p["id"], interval) for p, interval in scheduler.due_profiles(config)),
+                             {claude["id"]: 300, codex["id"]: 30, agy["id"]: 90})
+            scheduler.last_started = {p["id"]: clock["now"] for p in config["profiles"]}
+            clock["now"] += 299
+            config["active_profile_id"] = claude["id"]
+            self.assertNotIn(claude["id"], [p["id"] for p, _ in scheduler.due_profiles(config)])
+            schedule = scheduler.schedule(config)["profiles"][claude["id"]]
+            self.assertEqual(schedule["interval_seconds"], 300)
+            self.assertIsNotNone(schedule["next_poll_at"])
+            clock["now"] += 1
+            self.assertEqual(scheduler.due_profiles(config)[0], (claude, 300))
+            config["active_profile_id"] = codex["id"]
+            self.assertEqual(collector.profile_interval(claude, codex["id"]), 300)
+            self.assertEqual(collector.stale_after_seconds(300), 660)
+            with patch.object(collector, "POLL_SECONDS", 600):
+                self.assertEqual(collector.profile_interval(claude, codex["id"]), 600)
+            with patch.object(collector, "ACTIVE_POLL_SECONDS", 600):
+                self.assertEqual(collector.profile_interval(claude, claude["id"]), 600)
+
     def test_abrupt_quota_drop_needs_a_second_panel(self):
         previous = {"status": "ok", "metrics": {"five_hour": {"remaining_pct": 70, "reset": "x"}, "weekly": {"remaining_pct": 80, "reset": "y"}}}
         panel = "Account: demo (Plus)\n5h limit: [bar] {five}% left (resets 05:00)\nWeekly limit: [bar] {weekly}% left (resets Fri)\n"

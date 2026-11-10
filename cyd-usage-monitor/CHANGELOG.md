@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-11-09 — Keep recurring wake-ups active after errors
+
+- Failed, uncertain and interrupted wake-up runs keep their recurring schedule
+  active. A later eligible occurrence can submit once without account acknowledgement.
+- Keep the existing five-hour-and-two-minute account interval, rolling daily limit
+  and request deduplication. Activity records the outcome and shows an active
+  safety interval. Previously disabled schedules can be resumed from their cards.
+
+## 2026-11-08 — Five-minute Claude CLI collection
+
+- Keep collecting Claude quota through its isolated official CLI, with a
+  five-minute minimum between scheduled collections even when its account is
+  selected. Honor longer configured intervals; retain other provider cadences.
+- Publish the actual Claude interval in the dashboard countdown and snapshot
+  freshness budget. Retain independent-panel confirmation and explicit account
+  checks/wake-up verification; reduced polling does not guarantee no throttling
+  or correct a provider-reported reset timestamp by itself.
+
 ## 2026-11-05 — Scheduled attempts with active or unclear windows
 
 - Match the operator's scheduled-send preference: attempt one prompt with active

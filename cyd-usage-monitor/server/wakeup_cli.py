@@ -206,7 +206,7 @@ def build_claude_adapter(collector, model: str = CLAUDE_MODEL, reasoning: str = 
         except (ValueError, TypeError):
             return {"state": "unknown", "reason": safe_cli_reason("Claude", result.stdout + result.stderr, "The CLI returned an unreadable outcome.")}
         # Never treat an early CLI exit, model switch, or agent continuation as
-        # a successful one-prompt outcome. Such results pause the account.
+        # a successful one-prompt outcome. Such results must never be replayed.
         model_usage = body.get("modelUsage", {})
         valid_models = not model_usage or all(key == model for key in model_usage)
         success = result.returncode == 0 and body.get("is_error") is False and body.get("num_turns") == 1 and valid_models

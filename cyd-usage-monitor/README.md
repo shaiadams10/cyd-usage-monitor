@@ -167,8 +167,14 @@ read endpoints.
 Each CLI profile is refreshed on its own worker thread, so a slow or hung CLI
 never delays the other accounts. The account currently selected for the CYD is
 refreshed every `CYD_MONITOR_ACTIVE_POLL_SECONDS` (default 30 s); every other
-profile waits `CYD_MONITOR_POLL_SECONDS` (default 90 s). Selecting a different
-account on the display or dashboard makes it due immediately. At most
+profile waits `CYD_MONITOR_POLL_SECONDS` (default 90 s). Claude has a minimum
+five-minute collection interval, including when selected, to reduce `/usage`
+refresh throttling. Longer configured intervals are respected. Selecting Claude
+does not bypass this minimum; selecting another provider makes it due immediately.
+Explicit account checks and wake-up verification can still request additional
+CLI panels. Each Claude collection retains its independent-panel confirmation;
+the five-minute interval reduces polling but cannot guarantee no provider throttle.
+At most
 `CYD_MONITOR_MAX_PARALLEL_COLLECTIONS` (default 3) CLI captures run at once;
 raise it on a host with spare memory, since each capture starts a full CLI
 process. Codex `/status` is requested from six seconds after launch and retried
@@ -465,7 +471,8 @@ address configured in ignored `.env`. Visit the Access-protected dashboard
 hostname, pass the Cloudflare identity check, then sign in as `admin`, create
 an account profile, and complete the CLI login flow. The collector stores each
 CLI profile in its isolated private directory and polls the displayed account
-every 30 seconds and the others every 90 seconds by default (see
+every 30 seconds and the others every 90 seconds by default, with a five-minute
+minimum for Claude in either case (see
 [Refresh cadence and freshness](#refresh-cadence-and-freshness)). To enable OpenRouter, use **Accounts / OpenRouter account** to save
 a dedicated Management API key and display label. Saving queues an immediate
 collection; the monitor never creates, edits, or deletes OpenRouter keys.
@@ -960,8 +967,8 @@ runs after downtime. The master stop starts off.
 Immediate and scheduled actions share a private SQLite ledger. Each attempt is
 reserved durably before launch, with account identity deduplication across profiles,
 a minimum five-hour-plus-two-minute interval, and at most five attempts per rolling
-24 hours. Repeated clicks use idempotency keys. Unknown results and interrupted
-reserved attempts pause the account; they are never retried automatically.
+24 hours. Repeated clicks use idempotency keys. Failed, uncertain and interrupted
+attempts count toward the same limits and are never replayed.
 Scheduled sending attempts once when a fresh healthy same-account panel reports
 available weekly quota, including active or unclear five-hour windows. Explicit Send
 now requests attempt one prompt regardless of window/quota state, retaining
@@ -982,8 +989,10 @@ existing schedules without choices require review and editing.
 
 Outcomes are logged per account and delivered in one grouped visual summary per run
 through configured alerts, including successes and ordinary skips.
-Other accounts in the current batch continue. Failed schedules pause until
-reviewed, and failed or uncertain attempts are not automatically retried.
+Other accounts in the current batch continue. Recurring schedules stay active
+after a failed or uncertain result and run again at their next planned time.
+An account still inside its safety interval is skipped for that occurrence.
+Schedules already paused under the previous behavior need one manual **Resume**.
 Antigravity exposes no native retry-count setting: the sender stops on
 reported retry/error/tool activity and after a 27-second deadline; an unreported
 internal transport retry cannot be ruled out. Codex uses zero HTTP/stream retry
@@ -1105,8 +1114,7 @@ Missed queued starts are reported as skipped rather than sent late.
 
 The master enabled/disabled preference is persisted in the existing private SQLite
 ledger and restored after process/container restarts. Normal sending failures,
-notification failures and restarts do not change that preference. An uncertain
-account or failed schedule can still be paused independently. A detected clock
+notification failures and restarts do not change that preference. A detected clock
 jump holds sending separately and keeps the saved preference; fix the clock, then
 stop and enable wake-ups to acknowledge the hold. Missing/corrupt storage fails
 closed and must be restored with its initialization marker; it must never be
@@ -1121,9 +1129,9 @@ never included in a notification image or caption.
 ### Provider defaults and explicit Send now
 
 A confirmed failed request and an unconfirmed attempt have distinct guarded
-results. Later requests retain the actual previous failure reason rather than
-being labelled skipped/uncertain. These guards still prevent resubmission until
-operator review; no automatic retries or account resumes are added.
+results. A request blocked during the safety interval shows the previous confirmed
+failure or uncertainty and the interval end. Later eligible requests can submit
+once without account acknowledgement.
 
 For usage/rate-limit failures, the receipt includes fresh same-account CLI quota
 facts: **Weekly quota exhausted**, **Five-hour quota exhausted**, or both, with

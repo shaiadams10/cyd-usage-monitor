@@ -18,17 +18,17 @@ Public CYD source and supporting documentation only.
 | `cyd-usage-monitor/.dockerignore` | Project file | 2026-11-05 |
 | `cyd-usage-monitor/.env.example` | Value-free server, private-LAN listener, dashboard Tunnel, WAHA, TLS SMTP fallback, timezone propagation, and consecutive-failure alert configuration template | 2026-11-05 |
 | `cyd-usage-monitor/.gitignore` | CYD .gitignore | 2026-09-30 |
-| `cyd-usage-monitor/AGENTS.md` | Project credential boundaries, scheduled weekly-quota gate, single-prompt safeguards and deployment recovery | 2026-11-05 |
-| `cyd-usage-monitor/CHANGELOG.md` | Behavior history including scheduled single-attempt window handling and skipped quota explanations | 2026-11-05 |
+| `cyd-usage-monitor/AGENTS.md` | Project collection boundaries, five-minute Claude polling and wake-up schedule safeguards | 2026-11-09 |
+| `cyd-usage-monitor/CHANGELOG.md` | Behavior history including recurring schedule continuity after failed or uncertain wake-ups | 2026-11-09 |
 | `cyd-usage-monitor/Dockerfile` | Pinned Python/Pillow runtime and packaged local wake-up report assets | 2026-11-05 |
-| `cyd-usage-monitor/README.md` | Operator guide including scheduled active/unknown-window attempts, quota skips and durable account safeguards | 2026-11-05 |
+| `cyd-usage-monitor/README.md` | Operator guide including wake-up cadence, account limits and manual schedule controls | 2026-11-09 |
 | `cyd-usage-monitor/diagram.json` | CYD diagram.json | 2026-09-30 |
 | `cyd-usage-monitor/docker-compose.yml` | Hardened app/collector/Tunnel orchestration with private binding and separate official Codex quota/wake-up mounts | 2026-11-05 |
 | `cyd-usage-monitor/include/lv_conf.h` | CYD include/lv_conf.h | 2026-09-30 |
 | `cyd-usage-monitor/include/mascot_img.h` | CYD include/mascot_img.h | 2026-09-30 |
 | `cyd-usage-monitor/include/secrets.h.example` | CYD include/secrets.h.example | 2026-09-30 |
 | `cyd-usage-monitor/instructions/CHAT_ACCOUNT_SWITCH_SETUP.md` | CYD instructions/CHAT_ACCOUNT_SWITCH_SETUP.md | 2026-09-30 |
-| `cyd-usage-monitor/instructions/CODEX_WAKEUP_PLAN.md` | Scheduled and manual attempt eligibility, CLI limitations, durable guards and rollout evidence | 2026-11-05 |
+| `cyd-usage-monitor/instructions/CODEX_WAKEUP_PLAN.md` | Wake-up eligibility, CLI limitations, account intervals and recurring schedule continuity | 2026-11-09 |
 | `cyd-usage-monitor/instructions/DEPLOYMENT_RUNBOOK.md` | Secure deployment, Linux boot recovery installation, maintenance, acceptance checks and rollback | 2026-11-05 |
 | `cyd-usage-monitor/instructions/FLASHING_GUIDE.md` | Canonical secure E32R40T preparation, conservative CH340C flashing, verification, and recovery guide | 2026-11-05 |
 | `cyd-usage-monitor/instructions/TOKEN_GUIDE.md` | Credential boundaries and shared-home private desktop mappings | 2026-11-05 |
@@ -44,7 +44,7 @@ Public CYD source and supporting documentation only.
 | `cyd-usage-monitor/scripts/test_stream_deck_security.py` | Windows synthetic-token HTTP tests for redirect rejection, endpoint validation and direct helper transport | 2026-11-05 |
 | `cyd-usage-monitor/scripts/watch-antigravity-messages.py` | CYD scripts/watch-antigravity-messages.py | 2026-09-30 |
 | `cyd-usage-monitor/server/__init__.py` | CYD server/__init__.py | 2026-09-30 |
-| `cyd-usage-monitor/server/collector.py` | Official CLI collection and formatted grouped receipts with quota-window causes/resets and email fallback | 2026-11-05 |
+| `cyd-usage-monitor/server/collector.py` | Official CLI collection with five-minute Claude scheduling minimum and grouped wake-up receipts | 2026-11-08 |
 | `cyd-usage-monitor/server/dashboard.html` | Quota dashboard with matching wake-up navigation and section deep links | 2026-11-05 |
 | `cyd-usage-monitor/server/diagnostics.py` | Private bounded SQLite collection timeline, validated CLI version metadata and safe query support | 2026-10-16 |
 | `cyd-usage-monitor/server/requirements.txt` | Pinned Pillow runtime dependency for deterministic wake-up report rendering | 2026-11-05 |
@@ -79,12 +79,12 @@ Public CYD source and supporting documentation only.
 | `cyd-usage-monitor/server/static/providers/claude.svg` | Claude burst provider icon from Simple Icons | 2026-11-05 |
 | `cyd-usage-monitor/server/static/providers/codex.png` | Rasterized local OpenAI mark for notification reports | 2026-11-05 |
 | `cyd-usage-monitor/server/static/providers/codex.svg` | OpenAI knot provider icon from Simple Icons | 2026-11-05 |
-| `cyd-usage-monitor/server/static/wakeups.css` | Responsive schedule/account forms, shared dashboard navigation and visible activity reset lines | 2026-11-05 |
-| `cyd-usage-monitor/server/static/wakeups.html` | Wake-up schedules with weekly-quota sending explanation, defaults, editor and activity views | 2026-11-05 |
-| `cyd-usage-monitor/server/static/wakeups.js` | Provider defaults, schedule/send forms and stable activity with reported skipped clocks | 2026-11-05 |
+| `cyd-usage-monitor/server/static/wakeups.css` | Responsive schedule and account forms, shared navigation and activity reset lines | 2026-11-09 |
+| `cyd-usage-monitor/server/static/wakeups.html` | Wake-up schedules, defaults, editor and activity with shared account safety limits | 2026-11-09 |
+| `cyd-usage-monitor/server/static/wakeups.js` | Schedule and send forms, provider defaults, activity outcomes and account interval display | 2026-11-09 |
 | `cyd-usage-monitor/server/storage.py` | CYD server/storage.py | 2026-09-30 |
 | `cyd-usage-monitor/server/test_claude.py` | Claude quota parser, isolated environment, login and collection regressions | 2026-11-05 |
-| `cyd-usage-monitor/server/test_collector.py` | Collection safety, quota-window summaries, image transport, MIME fallback and notification privacy regressions | 2026-11-05 |
+| `cyd-usage-monitor/server/test_collector.py` | Collector parser, notifications, concurrency and Claude selection/cadence regressions | 2026-11-08 |
 | `cyd-usage-monitor/server/test_diagnostics.py` | Timeline privacy, CLI version/current-panel compatibility, retention and outage evidence regressions | 2026-10-16 |
 | `cyd-usage-monitor/server/test_server.py` | Authenticated CSRF-protected default APIs, quota validation and concurrent selection regressions | 2026-11-05 |
 | `cyd-usage-monitor/server/test_storage.py` | CYD server/test_storage.py | 2026-09-30 |
@@ -92,12 +92,12 @@ Public CYD source and supporting documentation only.
 | `cyd-usage-monitor/server/test_wakeup_cli.py` | CLI wake-up arguments, identity/cache freshness and independent quota-pool regressions | 2026-11-05 |
 | `cyd-usage-monitor/server/test_wakeup_codex.py` | Codex identity-only protocol, selected model/effort, retry and no-fallback regressions | 2026-11-05 |
 | `cyd-usage-monitor/server/test_wakeup_report.py` | Report stress layouts, quota failure-window/reset details, compact times and DST regressions | 2026-11-05 |
-| `cyd-usage-monitor/server/test_wakeups.py` | Scheduled active/unknown-window attempts, seven-account morning replay, quota freshness and shared no-resend guards | 2026-11-05 |
+| `cyd-usage-monitor/server/test_wakeups.py` | Wake-up schedule continuity, legacy account compatibility, crash recovery and no-resend coverage | 2026-11-09 |
 | `cyd-usage-monitor/server/wakeup_catalog.py` | Cached version-aware official CLI model/effort discovery without model-family or API-only filters | 2026-11-05 |
-| `cyd-usage-monitor/server/wakeup_cli.py` | Official CLI adapters, normalized preflight quota facts, identity checks and single-attempt prompts | 2026-11-05 |
+| `cyd-usage-monitor/server/wakeup_cli.py` | Bounded official CLI adapters with single submissions and read-only quota verification | 2026-11-09 |
 | `cyd-usage-monitor/server/wakeup_codex.py` | Explicit-model Codex sender with fast official identity checks, zero transport retries and bounded single sending | 2026-11-05 |
 | `cyd-usage-monitor/server/wakeup_report.py` | Grouped visual/text quota-limit reasons and reset times with shared timezone header | 2026-11-05 |
-| `cyd-usage-monitor/server/wakeups.py` | Scheduled attempts with weekly quota, durable account guards, saved preflight facts and skipped-window attribution | 2026-11-05 |
+| `cyd-usage-monitor/server/wakeups.py` | Recurring schedule continuity with durable account intervals, daily limits and no job replay | 2026-11-09 |
 | `cyd-usage-monitor/simulator/build-wasm.ps1` | Pinned WASM build exporting Codex footer updates and real LVGL motion tests | 2026-11-05 |
 | `cyd-usage-monitor/simulator/lv_conf.h` | CYD simulator/lv_conf.h | 2026-09-30 |
 | `cyd-usage-monitor/simulator/lvgl_cyd_sim.c` | LVGL browser screens with account-safe quota bars, weekly exhaustion warnings and styled footer badges | 2026-11-05 |
@@ -107,7 +107,7 @@ Public CYD source and supporting documentation only.
 | `cyd-usage-monitor/src/ui_motion.h` | Shared bounded LVGL motion with immediate quota bars on account identity changes | 2026-11-05 |
 | `cyd-usage-monitor/src/ui_provider.h` | Shared native provider icons and balanced quota cards with distance-readable remaining bars | 2026-11-05 |
 | `cyd-usage-monitor/wokwi.toml` | Wokwi simulator mapping to the shared LAN-only firmware target | 2026-11-05 |
-| `docs/context.md` | Current project state, recent changes, validation and deployment results | 2026-11-05 |
+| `docs/context.md` | Rolling project context, investigation evidence and validated implementation/deployment changes | 2026-11-09 |
 | `docs/images/cyd-usage-monitor-dashboard.png` | Illustrative dashboard screenshot with sample accounts | 2026-09-30 |
 | `docs/images/cyd-usage-monitor-hero.png` | User-provided promotional illustration of Codex and Antigravity CYD screens with example accounts | 2026-09-30 |
 | `docs/map.md` | Codebase file manifest and architecture map | 2026-11-05 |
